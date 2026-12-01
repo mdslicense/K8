@@ -11,6 +11,8 @@ Browser tool that turns one month of Ladies Fashion SKU × store data into the S
 
 **Several months at once:** select or drop several files together (e.g. all four K08 workbooks). The tool sorts them by the month in the file name, re-runs every month with the current rules so the numbers are comparable, and shows a month-on-month page: summary per month, price-band share (chart + table with the change in share points), margin per band, sales per m² per store with how many months each store was below target and the current streak, and data issues per month. Each month's full one-page pack opens from there, and the comparison exports to Excel.
 
+**Interface language:** pick **ID / EN / 中文** in the header (Bahasa Indonesia, English, Simplified Chinese); the choice is remembered in the browser. The one-page meeting summary and the Excel exports stay in Bahasa Indonesia, as SOP K08 requires.
+
 CSV works offline. Excel import/export uses the SheetJS library, loaded from cdnjs when the page opens, so it needs internet access.
 
 ## Input
