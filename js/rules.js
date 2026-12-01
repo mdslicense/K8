@@ -7,12 +7,13 @@
     effectiveDate: '2026-12-01',
     changedBy: 'SOP K08 default',
     note: 'Default rules from SOP K08 (Trading)',
-    // BR-1: lower bound inclusive, upper bound exclusive; max null = no upper bound
+    // BR-1: lower bound inclusive, upper bound exclusive; max null = no upper bound.
+    // Labels exactly as in K08_Konteks_Master_dan_Template.xlsx, sheet "Rentang Harga".
     bands: [
-      { label: '< Rp150k', min: 0, max: 150000 },
-      { label: 'Rp150k – <250k', min: 150000, max: 250000 },
-      { label: 'Rp250k – <400k', min: 250000, max: 400000 },
-      { label: '≥ Rp400k', min: 400000, max: null }
+      { label: '< Rp150rb', min: 0, max: 150000 },
+      { label: 'Rp150rb - <250rb', min: 150000, max: 250000 },
+      { label: 'Rp250rb - <400rb', min: 250000, max: 400000 },
+      { label: '>= Rp400rb', min: 400000, max: null }
     ],
     // Which price sets the band: 'sellingPrice' (Harga Jual field) or 'realised' (sales value / qty)
     bandBasis: 'sellingPrice',
@@ -28,11 +29,17 @@
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
+  // Rule versions saved before the master-data labels were adopted used these labels
+  var OLD_LABELS = { '< Rp150k': '< Rp150rb', 'Rp150k – <250k': 'Rp150rb - <250rb', 'Rp250k – <400k': 'Rp250rb - <400rb', '≥ Rp400k': '>= Rp400rb' };
+
   function loadHistory() {
     try {
       var raw = root.localStorage && root.localStorage.getItem(KEY);
       var h = raw ? JSON.parse(raw) : null;
-      if (Array.isArray(h) && h.length) return h;
+      if (Array.isArray(h) && h.length) {
+        h.forEach(function (v) { (v.bands || []).forEach(function (b) { if (OLD_LABELS[b.label]) b.label = OLD_LABELS[b.label]; }); });
+        return h;
+      }
     } catch (e) { /* storage unavailable */ }
     return [clone(DEFAULT_RULES)];
   }

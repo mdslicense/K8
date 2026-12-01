@@ -444,7 +444,7 @@
     }, state.rules);
     if (out.error) { state.result = null; $('mapMsg').innerHTML = '<div class="msg err"><div>' + esc(out.error) + '</div></div>'; return; }
     state.result = out.result;
-    state.insights = state.result.insights.slice();
+    resetDrafts();
     state.run = out.run;
     audit('run');
     state.tab = 'summary';
@@ -711,6 +711,13 @@
     toast(T('xlsxDone'));
   }
 
+  // Drafted text the analyst can edit before export: opening summary, 3 insights, band notes (Template Ringkasan "Catatan")
+  function resetDrafts() {
+    state.insights = state.result.insights.slice();
+    state.opening = state.result.opening.slice();
+    state.bandNotes = Object.assign({}, state.result.bandNotes);
+  }
+
   function audit(action, extra) {
     var log = lsGet('tradingPack.audit', []);
     log.push(Object.assign({ action: action }, state.run, { time: new Date().toISOString(), user: user() }, extra || {}));
@@ -771,24 +778,27 @@
     return k.map(function (x) { return '<div class="kpi click ' + x[0] + '" data-go="' + x[4] + '" title="' + esc(T('seeDetail')) + '"><span class="ki">' + icon(x[1]) + '</span><div><div class="v">' + x[2] + '</div><div class="l">' + esc(T(x[3])) + '</div></div></div>'; }).join('');
   }
 
-  var SUMMARY_SLOW_MAX = 12, SUMMARY_STORE_MAX = 12;
+  var SUMMARY_SLOW_MAX = 10, SUMMARY_STORE_MAX = 10;
+  function rowsText(nos) { return (nos || []).join(', '); }
 
   // The one-page summary is the SOP deliverable: always in Bahasa Indonesia
   function renderSummary() {
     var R = state.result, r = R.rules, run = state.run;
     var hd = function (t, n, cost) { return { t: t, n: n, cost: cost }; };
+    // Template Ringkasan (K08_Konteks_Master_dan_Template.xlsx): Rentang Harga | Penjualan (Rp) | Kontribusi | Jumlah SKU | Slow Mover | Margin Rata-rata | Catatan
     var bandRows = R.bands.map(function (b) {
-      return '<tr>' + td(esc(b.label)) + td(F.rp(b.salesValue), 'n') + td(F.pct(b.share), 'n') + td(F.num(b.qtySold), 'n') + td(F.pct(b.margin), 'n cost') + td(F.num(b.skuCount), 'n') + '</tr>';
+      return '<tr>' + td(esc(b.label)) + td(F.rp(b.salesValue), 'n') + td(F.pct(b.share), 'n') + td(F.num(b.skuCount), 'n') + td(F.num(b.slowCount), 'n') + td(F.pct(b.margin), 'n cost') +
+        td('<span class="ins-text note-text" contenteditable="true" data-note="' + esc(b.label) + '" title="' + esc(T('insEditTitle')) + '">' + esc(state.bandNotes[b.label] || '') + '</span>', 'wrap') + '</tr>';
     });
     var Tt = R.bandTotal;
-    bandRows.push('<tr class="total">' + td('Total') + td(F.rp(Tt.salesValue), 'n') + td(F.pct(Tt.share), 'n') + td(F.num(Tt.qtySold), 'n') + td(F.pct(Tt.margin), 'n cost') + td(F.num(Tt.skuCount), 'n') + '</tr>');
+    bandRows.push('<tr class="total">' + td('Total') + td(F.rp(Tt.salesValue), 'n') + td(F.pct(Tt.share), 'n') + td(F.num(Tt.skuCount), 'n') + td(F.num(Tt.slowCount), 'n') + td(F.pct(Tt.margin), 'n cost') + td('') + '</tr>');
 
     var slow = R.slowMovers.slice(0, SUMMARY_SLOW_MAX).map(function (s) {
       var d = s.description || s.subCategory;
-      return '<tr>' + td(esc(s.sku) + (d ? ' <span style="color:#666">' + esc(d) + '</span>' : '')) + td(F.pct(s.sellThrough), 'n') + td(F.num(s.ageWeeks), 'n') + td(F.num(s.closingStock), 'n') + '</tr>';
+      return '<tr>' + td(esc(s.sku) + (d ? ' <span style="color:#666">' + esc(d) + '</span>' : '')) + td(F.pct(s.sellThrough), 'n') + td(F.num(s.ageWeeks), 'n') + td(F.num(s.closingStock), 'n') + td(esc(rowsText(s.rowNos)), 'n') + '</tr>';
     });
     var stores = R.storesBelow.slice(0, SUMMARY_STORE_MAX).map(function (s) {
-      return '<tr>' + td(esc(s.store)) + td(F.rp(s.perM2), 'n') + td(F.pct(s.index, 0), 'n') + td(F.rp(s.gapPerM2), 'n') + '</tr>';
+      return '<tr>' + td(esc(s.store)) + td(F.rp(s.perM2), 'n') + td(F.pct(s.index, 0), 'n') + td(F.rp(s.gapPerM2), 'n') + td(esc(s.rowNo), 'n') + '</tr>';
     });
     var exclByCode = {};
     R.excludedRows.forEach(function (x) { exclByCode[x.excludedCode] = (exclByCode[x.excludedCode] || 0) + 1; });
@@ -800,19 +810,22 @@
       '<div class="meta">Periode: <strong>' + esc(run.periodLabel || run.period) + '</strong> · Dibuat ' + esc(new Date(run.time).toLocaleString('id-ID')) + ' oleh ' + esc(run.user) + '</div></div></div>' +
       '<div class="kp"><div><b>' + F.rpShort(R.totals.salesValid) + '</b><span>Penjualan valid</span></div><div><b>' + F.num(R.totals.skuCount) + '</b><span>SKU</span></div>' +
       '<div><b>' + F.num(R.slowMovers.length) + '</b><span>Slow mover</span></div><div><b>' + F.num(R.storesBelow.length) + ' / ' + F.num(R.totals.storeCount) + '</b><span>Toko di bawah target</span></div></div>' +
+      '<h4>Ringkasan</h4><p class="opening">' + state.opening.map(function (t, i) {
+        return '<span class="ins-text" contenteditable="true" data-o="' + i + '" title="' + esc(T('insEditTitle')) + '">' + esc(t) + '</span>';
+      }).join(' ') + '</p>' +
       '<h4>3 Insight utama</h4><ol class="ins">' + state.insights.map(function (t, i) {
         return '<li><span class="ins-text" contenteditable="true" data-i="' + i + '" title="' + esc(T('insEditTitle')) + '">' + esc(t) + '</span></li>';
       }).join('') + '</ol>' +
-      '<h4>Kontribusi per price band</h4>' +
-      table([hd('Price band'), hd('Penjualan', 1), hd('% kontribusi', 1), hd('Qty', 1), hd('Margin', 1, 1), hd('SKU', 1)], bandRows) +
+      '<h4>Kontribusi per rentang harga</h4>' +
+      table([hd('Rentang Harga'), hd('Penjualan (Rp)', 1), hd('Kontribusi', 1), hd('Jumlah SKU', 1), hd('Slow Mover', 1), hd('Margin Rata-rata', 1, 1), hd('Catatan')], bandRows) +
       '<div class="cols"><div>' +
       '<h4>Slow movers (' + R.slowMovers.length + ')</h4>' +
-      (R.slowMovers.length ? table([hd('SKU'), hd('Sell-through', 1), hd('Umur (mg)', 1), hd('Sisa stok', 1)], slow) : '<div class="more">Tidak ada slow mover.</div>') +
+      (R.slowMovers.length ? table([hd('SKU'), hd('Sell-through', 1), hd('Umur (mg)', 1), hd('Sisa stok', 1), hd('Baris', 1)], slow) : '<div class="more">Tidak ada slow mover.</div>') +
       (R.slowMovers.length > SUMMARY_SLOW_MAX ? '<div class="more">+' + (R.slowMovers.length - SUMMARY_SLOW_MAX) + ' SKU lainnya – lihat lampiran Excel.</div>' : '') +
       (R.newSkus.length ? '<div class="more">' + R.newSkus.length + ' SKU baru (umur ≤ ' + r.slowMinAgeWeeks + ' minggu) belum dinilai.</div>' : '') +
       '</div><div>' +
       '<h4>Toko untuk evaluasi space (' + R.storesBelow.length + ')</h4>' +
-      (R.storesBelow.length ? table([hd('Toko'), hd('Penjualan/m²', 1), hd('% target', 1), hd('Gap/m²', 1)], stores) : '<div class="more">Semua toko mencapai target.</div>') +
+      (R.storesBelow.length ? table([hd('Toko'), hd('Penjualan/m²', 1), hd('% target', 1), hd('Gap/m²', 1), hd('Baris', 1)], stores) : '<div class="more">Semua toko mencapai target.</div>') +
       (R.storesBelow.length > SUMMARY_STORE_MAX ? '<div class="more">+' + (R.storesBelow.length - SUMMARY_STORE_MAX) + ' toko lainnya – lihat lampiran Excel.</div>' : '') +
       '</div></div>' +
       '<h4>Catatan data</h4><div class="more" style="font-size:10px;color:#333">' +
@@ -822,7 +835,8 @@
       '<span class="cost"> ' + (R.marginExceptions.length ? R.marginExceptions.length + ' SKU margin negatif di luar batas SOP: ' + R.marginExceptions.slice(0, 6).map(function (s) { return esc(s.sku) + ' ' + F.pct(s.margin) + (s.clearance ? ' (Clearance)' : ''); }).join(', ') + (R.marginExceptions.length > 6 ? ', …' : '') + '.' : 'Tidak ada margin negatif di luar batas SOP.') + '</span>' +
       '</div>' +
       '<div class="foot">Aturan SOP K08 versi ' + esc(r.version) + ' (' + esc(r.effectiveDate) + '): band dari ' + (r.bandBasis === 'realised' ? 'harga jual realisasi (penjualan ÷ qty)' : 'Harga Jual') + ', bukan label sistem; sell-through = qty terjual ÷ (stok awal + penerimaan); slow mover = sell-through &lt; ' + F.pct(r.slowSellThrough, 0) +
-      ' dan umur &gt; ' + r.slowMinAgeWeeks + ' minggu; sell-through &gt; ' + F.pct(r.invalidSellThrough, 0) + ' = data tidak valid; margin = (harga jual − HPP) ÷ harga jual, Clearance boleh hingga ' + F.pct(r.clearanceMarginFloor, 0) + '; target space ' + F.rp(r.spaceTarget) + '/m²/bulan. ' +
+      ' dan umur &gt; ' + r.slowMinAgeWeeks + ' minggu (BR-3); sell-through &gt; ' + F.pct(r.invalidSellThrough, 0) + ' = data tidak valid (BR-4); margin = (harga jual − HPP) ÷ harga jual, Clearance boleh hingga ' + F.pct(r.clearanceMarginFloor, 0) + ' (BR-5/6); target space ' + F.rp(r.spaceTarget) + '/m²/bulan (BR-7). ' +
+      'Margin Rata-rata = tertimbang qty terjual. Baris = nomor baris di sheet sumber (slow mover: ' + esc(run.sheet) + (R.spaceSheet ? '; toko: ' + esc(R.spaceSheet) : '') + '). ' +
       'Sumber: ' + esc(run.file) + ' · kategori ' + esc(run.category) + ' · input #' + esc(run.inputHash) + '</div>' +
       '</div>';
 
@@ -837,26 +851,30 @@
     var R = state.result;
     var rows = R.bands.map(function (b, i) {
       return '<tr class="click" data-band="' + esc(b.label) + '" title="' + esc(T('clickSku')) + '">' + td('<i class="sw" style="background:' + BAND_COLORS[i % 8] + '"></i><b>' + esc(b.label) + '</b>') + td(F.rp(b.min), 'n') + td(b.max === null ? '–' : F.rp(b.max), 'n') + td(F.num(b.skuCount), 'n') + td(F.rp(b.salesValue), 'n') +
-        td(F.pct(b.share) + bar(b.share, BAND_COLORS[i % 8]), 'n') + td(F.num(b.qtySold), 'n') + td(F.pct(b.margin), 'n cost') + '</tr>';
+        td(F.pct(b.share) + bar(b.share, BAND_COLORS[i % 8]), 'n') + td(F.num(b.qtySold), 'n') + td(F.num(b.slowCount), 'n') + td(F.pct(b.margin), 'n cost') + '</tr>';
     });
     var Tt = R.bandTotal;
-    rows.push('<tr class="total">' + td(esc(T('total'))) + td('') + td('') + td(F.num(Tt.skuCount), 'n') + td(F.rp(Tt.salesValue), 'n') + td(F.pct(Tt.share), 'n') + td(F.num(Tt.qtySold), 'n') + td(F.pct(Tt.margin), 'n cost') + '</tr>');
+    rows.push('<tr class="total">' + td(esc(T('total'))) + td('') + td('') + td(F.num(Tt.skuCount), 'n') + td(F.rp(Tt.salesValue), 'n') + td(F.pct(Tt.share), 'n') + td(F.num(Tt.qtySold), 'n') + td(F.num(Tt.slowCount), 'n') + td(F.pct(Tt.margin), 'n cost') + '</tr>');
     return explain(T('bandsExplain', { basis: esc(T(R.rules.bandBasis === 'realised' ? 'basisRealised' : 'basisSelling')) })) +
-      table(H('band', ['fromIncl', 'n'], ['toExcl', 'n'], ['f_sku', 'n'], ['sales', 'n'], ['share', 'n'], ['qtySold', 'n'], ['margin', 'nc']), rows);
+      table(H('band', ['fromIncl', 'n'], ['toExcl', 'n'], ['f_sku', 'n'], ['sales', 'n'], ['share', 'n'], ['qtySold', 'n'], ['slowMovers', 'n'], ['margin', 'nc']), rows);
   }
 
-  function skuRow(s) {
-    return '<tr>' + td('<b>' + esc(s.sku) + '</b>') + td(esc(s.description || s.subCategory)) + td(esc(s.band)) + td(F.rp(s.bandPrice), 'n') + td(F.num(s.qtySold), 'n') + td(F.num(s.available), 'n') +
-      td(F.pct(s.sellThrough) + bar(s.sellThrough, s.sellThrough < state.rules.slowSellThrough ? 'var(--bad)' : 'var(--good)'), 'n') + td(F.num(s.ageWeeks), 'n') + td(F.num(s.closingStock), 'n') + td(F.rp(s.stockValueAtPrice), 'n') + td(s.clearance ? '<span class="pill warn">' + esc(T('clearance')) + '</span>' : '') + '</tr>';
+  function srcCell(nos, rule) { return td('<span class="pill grey">' + esc(rowsText(nos)) + '</span>', 'n') + td('<code>' + esc(rule) + '</code>'); }
+  function skuRow(rule) {
+    return function (s) {
+      return '<tr>' + td('<b>' + esc(s.sku) + '</b>') + td(esc(s.description || s.subCategory)) + td(esc(s.band)) + td(F.rp(s.bandPrice), 'n') + td(F.num(s.qtySold), 'n') + td(F.num(s.available), 'n') +
+        td(F.pct(s.sellThrough) + bar(s.sellThrough, s.sellThrough < state.rules.slowSellThrough ? 'var(--bad)' : 'var(--good)'), 'n') + td(F.num(s.ageWeeks), 'n') + td(F.num(s.closingStock), 'n') + td(F.rp(s.stockValueAtPrice), 'n') +
+        td(s.clearance ? '<span class="pill warn">' + esc(T('clearance')) + '</span>' : '') + srcCell(s.rowNos, rule) + '</tr>';
+    };
   }
-  function skuHead() { return H('f_sku', 'desc', 'band', ['price', 'n'], ['qtySold', 'n'], ['avail', 'n'], ['st', 'n'], ['ageWk', 'n'], ['closing', 'n'], ['stockVal', 'n'], 'status'); }
+  function skuHead() { return H('f_sku', 'desc', 'band', ['price', 'n'], ['qtySold', 'n'], ['avail', 'n'], ['st', 'n'], ['ageWk', 'n'], ['closing', 'n'], ['stockVal', 'n'], 'status', ['srcRow', 'n'], 'rule'); }
 
   function renderSlow() {
     var R = state.result, r = R.rules;
-    return explain(T('slowExplain', { st: F.pct(r.slowSellThrough, 0), w: r.slowMinAgeWeeks })) +
-      secH('slowTitle', R.slowMovers.length) + table(skuHead(), R.slowMovers.map(skuRow), { empty: T('noSlow') }) +
-      secH('newTitle', R.newSkus.length, { w: r.slowMinAgeWeeks }) + table(skuHead(), R.newSkus.map(skuRow), { empty: T('noNew') }) +
-      (R.unknownAge.length ? secH('unknownTitle', R.unknownAge.length) + table(skuHead(), R.unknownAge.map(skuRow)) : '');
+    return explain(T('slowExplain', { st: F.pct(r.slowSellThrough, 0), w: r.slowMinAgeWeeks }) + ' ' + esc(T('srcExplain', { s: state.run.sheet }))) +
+      secH('slowTitle', R.slowMovers.length) + table(skuHead(), R.slowMovers.map(skuRow('BR-2, BR-3')), { empty: T('noSlow') }) +
+      secH('newTitle', R.newSkus.length, { w: r.slowMinAgeWeeks }) + table(skuHead(), R.newSkus.map(skuRow('BR-3')), { empty: T('noNew') }) +
+      (R.unknownAge.length ? secH('unknownTitle', R.unknownAge.length) + table(skuHead(), R.unknownAge.map(skuRow('BR-3'))) : '');
   }
 
   function renderMargin() {
@@ -865,10 +883,11 @@
     var rows = function (list) {
       return list.map(function (s) {
         return '<tr>' + td('<b>' + esc(s.sku) + '</b>') + td(esc(s.description || s.subCategory)) + td(esc(s.band)) + td(F.rp(s.bandPrice), 'n') + td(F.rp(s.hpp), 'n') + td('<b>' + F.pct(s.margin) + '</b>', 'n') + td(s.clearance ? '<span class="pill warn">' + esc(T('clearance')) + '</span>' : '') +
-          td(s.marginException ? '<span class="pill bad">' + esc(T('report')) + '</span>' : (s.margin !== null && s.margin < 0 ? '<span class="pill grey">' + esc(T('withinClr')) + '</span>' : '')) + td(F.num(s.qtySold), 'n') + td(F.rp(s.salesValue), 'n') + '</tr>';
+          td(s.marginException ? '<span class="pill bad">' + esc(T('report')) + '</span>' : (s.margin !== null && s.margin < 0 ? '<span class="pill grey">' + esc(T('withinClr')) + '</span>' : '')) + td(F.num(s.qtySold), 'n') + td(F.rp(s.salesValue), 'n') +
+          srcCell(s.rowNos, 'BR-5, BR-6') + '</tr>';
       });
     };
-    var head = H('f_sku', 'desc', 'band', ['price', 'n'], ['hpp', 'n'], ['margin', 'n'], 'clearance', 'action', ['qtySold', 'n'], ['sales', 'n']);
+    var head = H('f_sku', 'desc', 'band', ['price', 'n'], ['hpp', 'n'], ['margin', 'n'], 'clearance', 'action', ['qtySold', 'n'], ['sales', 'n'], ['srcRow', 'n'], 'rule');
     var negative = R.skus.filter(function (s) { return s.margin !== null && s.margin < 0; }).sort(function (a, b) { return a.margin - b.margin; });
     return explain(T('marginExplain', { a: F.pct(r.nonClearanceMarginFloor, 0), b: F.pct(r.clearanceMarginFloor, 0) })) +
       secH('marginExcTitle', R.marginExceptions.length) + table(head, rows(R.marginExceptions), { empty: T('noMarginExc') }) +
@@ -880,11 +899,12 @@
     var rows = R.stores.slice().sort(function (a, b) { return (a.perM2 === null) - (b.perM2 === null) || (a.perM2 || 0) - (b.perM2 || 0); }).map(function (s) {
       var flag = s.perM2 === null ? '<span class="pill grey">' + esc(T('flagNoArea')) + '</span>' : s.below ? '<span class="pill bad">' + esc(T('flagBelow')) + '</span>' : '<span class="pill good">' + esc(T('flagOk')) + '</span>';
       return '<tr' + (R.hasStoreRows ? ' class="click" data-store="' + esc(s.store) + '"' : '') + '>' + td('<b>' + esc(s.store) + '</b>') + td(F.rp(s.salesValue), 'n') + td(s.area === null ? '–' : F.num(s.area), 'n') + td(F.rp(s.perM2), 'n') +
-        td(F.pct(s.index, 0) + bar(s.index, s.below ? 'var(--bad)' : 'var(--good)'), 'n') + td(s.below ? F.rp(s.gapPerM2) : '–', 'n') + td(s.below ? F.rp(s.shortfall) : '–', 'n') + td(flag) + '</tr>';
+        td(F.pct(s.index, 0) + bar(s.index, s.below ? 'var(--bad)' : 'var(--good)'), 'n') + td(s.below ? F.rp(s.gapPerM2) : '–', 'n') + td(s.below ? F.rp(s.shortfall) : '–', 'n') + td(flag) +
+        srcCell(s.rowNo ? [s.rowNo] : [], 'BR-7') + '</tr>';
     });
     var src = R.stores.some(function (s) { return s.salesSource === 'table'; }) ? T('srcTable', { s: esc(R.spaceSheet) }) : T('srcRows');
     return explain(T('spaceExplain', { t: F.rp(R.rules.spaceTarget), src: src }) + (R.hasStoreRows ? T('clickStore') : '')) +
-      table(H('store', ['sales', 'n'], ['area', 'n'], ['perM2', 'n'], ['pctTarget', 'n'], ['gap', 'n'], ['shortfall', 'n'], 'status'), rows);
+      table(H('store', ['sales', 'n'], ['area', 'n'], ['perM2', 'n'], ['pctTarget', 'n'], ['gap', 'n'], ['shortfall', 'n'], 'status', ['srcRow', 'n'], 'rule'), rows);
   }
 
   function renderIssues() {
@@ -970,9 +990,14 @@
   /* ---------- Tab event binding ---------- */
   var bind = {
     summary: function () {
-      $('btnResetIns').onclick = function () { state.insights = state.result.insights.slice(); renderResults(); toast(T('insReset')); };
+      $('btnResetIns').onclick = function () { resetDrafts(); renderResults(); toast(T('insReset')); };
       Array.prototype.forEach.call(document.querySelectorAll('.ins-text'), function (el) {
-        el.addEventListener('input', function () { state.insights[+el.getAttribute('data-i')] = el.textContent.trim(); });
+        el.addEventListener('input', function () {
+          var v = el.textContent.trim();
+          if (el.hasAttribute('data-i')) state.insights[+el.getAttribute('data-i')] = v;
+          else if (el.hasAttribute('data-o')) state.opening[+el.getAttribute('data-o')] = v;
+          else if (el.hasAttribute('data-note')) state.bandNotes[el.getAttribute('data-note')] = v;
+        });
       });
     },
     bands: function () { drill('band'); },
@@ -1050,17 +1075,21 @@
       XLSX.utils.book_append_sheet(wb, ws, name);
     }
     var pre = [['Ringkasan Trading Meeting – Ladies Fashion'], ['Periode', run.periodLabel || run.period], ['Aturan', run.ruleVersion + ' (' + run.ruleDate + ')'], ['Dibuat', new Date(run.time).toLocaleString('id-ID') + ' oleh ' + run.user], []];
-    var summary = [['3 Insight utama']].concat(state.insights.map(function (t, i) { return [(i + 1) + '. ' + t]; })).concat([[]]);
-    sheet('Ringkasan', [['Price band', function (b) { return b.label; }], ['Penjualan (Rp)', function (b) { return b.salesValue; }, 'rp'], ['% kontribusi', function (b) { return b.share; }, 'pct'], ['Qty', function (b) { return b.qtySold; }, 'num'], ['Margin', function (b) { return b.margin; }, 'pct', true], ['SKU', function (b) { return b.skuCount; }, 'num']],
+    var summary = [['Ringkasan'], [state.opening.join(' ')], [], ['3 Insight utama']].concat(state.insights.map(function (t, i) { return [(i + 1) + '. ' + t]; })).concat([[]]);
+    // Template Ringkasan layout (K08_Konteks_Master_dan_Template.xlsx)
+    sheet('Ringkasan', [['Rentang Harga', function (b) { return b.label; }], ['Penjualan (Rp)', function (b) { return b.salesValue; }, 'rp'], ['Kontribusi', function (b) { return b.share; }, 'pct'], ['Jumlah SKU', function (b) { return b.skuCount; }, 'num'],
+      ['Slow Mover', function (b) { return b.slowCount; }, 'num'], ['Margin Rata-rata', function (b) { return b.margin; }, 'pct', true], ['Catatan', function (b) { return b.label === 'Total' ? '' : (state.bandNotes[b.label] || ''); }]],
       R.bands.concat([R.bandTotal]), pre.concat(summary));
     var skuCols = [['SKU', function (s) { return s.sku; }], ['Deskripsi / sub-kategori', function (s) { return s.description || s.subCategory; }], ['Band', function (s) { return s.band; }], ['Harga (Rp)', function (s) { return s.bandPrice; }, 'rp'],
       ['HPP (Rp)', function (s) { return s.hpp; }, 'rp', true], ['Margin', function (s) { return s.margin; }, 'pct', true], ['Clearance', function (s) { return s.clearance ? 'Y' : 'N'; }],
       ['Umur (minggu)', function (s) { return s.ageWeeks; }, 'num'], ['Qty terjual', function (s) { return s.qtySold; }, 'num'], ['Stok awal + penerimaan', function (s) { return s.available; }, 'num'],
-      ['Sell-through', function (s) { return s.sellThrough; }, 'pct'], ['Sisa stok', function (s) { return s.closingStock; }, 'num'], ['Nilai sisa stok @harga (Rp)', function (s) { return s.stockValueAtPrice; }, 'rp'], ['Penjualan (Rp)', function (s) { return s.salesValue; }, 'rp'], ['Status', function (s) { return STATUS_ID[s.status] || s.status; }]];
-    sheet('Slow Movers', skuCols, R.slowMovers);
-    sheet('SKU Baru', skuCols, R.newSkus);
-    if (!hc) sheet('Margin Exceptions', skuCols, R.marginExceptions);
-    sheet('Space', [['Toko', function (s) { return s.store; }], ['Penjualan (Rp)', function (s) { return s.salesValue; }, 'rp'], ['Luas (m²)', function (s) { return s.area; }, 'num'], ['Penjualan/m² (Rp)', function (s) { return s.perM2; }, 'rp'], ['Target/m² (Rp)', function (s) { return s.target; }, 'rp'], ['% target', function (s) { return s.index; }, 'pct'], ['Gap/m² (Rp)', function (s) { return s.below ? s.gapPerM2 : null; }, 'rp'], ['Kekurangan penjualan (Rp)', function (s) { return s.below ? s.shortfall : null; }, 'rp'], ['Evaluasi space', function (s) { return s.perM2 === null ? 'Luas kosong' : s.below ? 'Ya' : 'Tidak'; }]],
+      ['Sell-through', function (s) { return s.sellThrough; }, 'pct'], ['Sisa stok', function (s) { return s.closingStock; }, 'num'], ['Nilai sisa stok @harga (Rp)', function (s) { return s.stockValueAtPrice; }, 'rp'], ['Penjualan (Rp)', function (s) { return s.salesValue; }, 'rp'], ['Status', function (s) { return STATUS_ID[s.status] || s.status; }],
+      ['Baris sumber (' + run.sheet + ')', function (s) { return rowsText(s.rowNos); }]];
+    var withRule = function (rule) { return skuCols.concat([['Aturan SOP', function () { return rule; }]]); };
+    sheet('Slow Movers', withRule('BR-2, BR-3'), R.slowMovers);
+    sheet('SKU Baru', withRule('BR-3'), R.newSkus);
+    if (!hc) sheet('Margin Exceptions', withRule('BR-5, BR-6'), R.marginExceptions);
+    sheet('Space', [['Toko', function (s) { return s.store; }], ['Baris sumber' + (R.spaceSheet ? ' (' + R.spaceSheet + ')' : ''), function (s) { return s.rowNo; }], ['Aturan SOP', function () { return 'BR-7'; }], ['Penjualan (Rp)', function (s) { return s.salesValue; }, 'rp'], ['Luas (m²)', function (s) { return s.area; }, 'num'], ['Penjualan/m² (Rp)', function (s) { return s.perM2; }, 'rp'], ['Target/m² (Rp)', function (s) { return s.target; }, 'rp'], ['% target', function (s) { return s.index; }, 'pct'], ['Gap/m² (Rp)', function (s) { return s.below ? s.gapPerM2 : null; }, 'rp'], ['Kekurangan penjualan (Rp)', function (s) { return s.below ? s.shortfall : null; }, 'rp'], ['Evaluasi space', function (s) { return s.perM2 === null ? 'Luas kosong' : s.below ? 'Ya' : 'Tidak'; }]],
       R.stores.slice().sort(function (a, b) { return (b.gapPerM2 || -Infinity) - (a.gapPerM2 || -Infinity); }));
     sheet('Data Issues', [['Kode', function (i) { return i.code; }], ['Dikecualikan', function (i) { return i.excluded ? 'Ya' : 'Tidak'; }], ['Baris', function (i) { return i.rowNo; }], ['SKU', function (i) { return i.sku; }], ['Toko', function (i) { return i.store; }], ['Masalah', function (i) { return i.text; }], ['Detail', function (i) { return i.detail; }]],
       R.issues.filter(function (i) { return !(hc && i.code === 'MARGIN_EXCEPTION'); }));

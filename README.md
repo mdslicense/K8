@@ -7,7 +7,9 @@ Browser tool that turns one month of Ladies Fashion SKU × store data into the S
 1. Double-click `index.html` (Chrome or Edge). Nothing to install; the data stays on this PC.
 2. Drop the month's CSV or Excel file on the page.
 3. Check the column mapping, period and category, then **Run analysis**.
-4. Edit the 3 draft insights on the summary, then **Print / Save as PDF** and/or **Export Excel**.
+4. Edit the drafted text on the summary (opening summary, 3 insights, Catatan per price band), then **Print / Save as PDF** and/or **Export Excel**.
+
+The summary follows the **Template Ringkasan** from `K08_Konteks_Master_dan_Template.xlsx` (Rentang Harga | Penjualan | Kontribusi | Jumlah SKU | Slow Mover | Margin Rata-rata | Catatan), and every finding shows its source row and the SOP rule (BR-x) that produced it.
 
 **Several months at once:** select or drop several files together (e.g. all four K08 workbooks). The tool sorts them by the month in the file name, re-runs every month with the current rules so the numbers are comparable, and shows a month-on-month page: summary per month, price-band share (chart + table with the change in share points), margin per band, sales per m² per store with how many months each store was below target and the current streak, and data issues per month. Each month's full one-page pack opens from there, and the comparison exports to Excel.
 
@@ -41,7 +43,7 @@ Alternatively, one row per SKU × store for the month (store sales are then summ
 
 ## Rules applied (default version v1)
 
-- **Price band (BR-1):** from selling price; lower bound inclusive, upper exclusive: <150k, 150k–<250k, 250k–<400k, ≥400k.
+- **Price band (BR-1):** from selling price; lower bound inclusive, upper exclusive. Labels as in the master data: `< Rp150rb`, `Rp150rb - <250rb`, `Rp250rb - <400rb`, `>= Rp400rb`.
 - **Sell-through (BR-2):** qty sold ÷ (opening stock + receipts), per row for validation, per SKU across stores for slow movers.
 - **Invalid data (BR-4):** rows with sell-through above 100% are removed from every analysis and listed under Data issues. Rows with opening stock + receipts = 0 are treated the same way.
 - **Slow mover (BR-3):** sell-through below 20% and age above 8 weeks; 8 weeks or less = "new, not assessed".
@@ -67,6 +69,6 @@ Thresholds can be changed on the **Rules** tab; every change is saved as a new d
 
 ## Tests
 
-Open `tests.html` in the browser: 96 checks, including month-on-month comparison, covering band boundaries, sell-through edge cases, slow-mover and margin thresholds, space target boundary, parsing, K08 header mapping, duplicates, TOTAL rows, and a hand-calculated reference month.
+Open `tests.html` in the browser: 108 checks, including the Template Ringkasan columns, opening summary, source rows, month-on-month comparison, covering band boundaries, sell-through edge cases, slow-mover and margin thresholds, space target boundary, parsing, K08 header mapping, duplicates, TOTAL rows, and a hand-calculated reference month.
 
 The four K08 workbooks (Aug–Nov 2026) were also cross-checked against an independent recalculation from the raw cells: band totals, exclusions, slow movers, margin exceptions and stores below target all match exactly.

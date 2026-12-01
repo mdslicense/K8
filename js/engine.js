@@ -332,6 +332,7 @@
         qtySold: qty, available: avail, sellThrough: st, closingStock: avail - qty,
         stockValueAtPrice: (avail - qty) * bandPrice,
         salesValue: sales, storeCount: rows.length, status: status,
+        rowNos: rows.map(function (r) { return r.rowNo; }),
         marginException: isMarginException(m, clearance, rules)
       };
     });
@@ -348,6 +349,8 @@
       var sales = sum(inBand, function (s) { return s.salesValue; });
       return {
         label: b.label, min: b.min, max: b.max, skuCount: inBand.length,
+        slowCount: inBand.filter(function (s) { return s.status === 'slow'; }).length,
+        marginExcCount: inBand.filter(function (s) { return s.marginException; }).length,
         salesValue: sales, share: totalSales > 0 ? sales / totalSales : 0,
         qtySold: sum(inBand, function (s) { return s.qtySold; }),
         margin: rev > 0 ? gm / rev : null
@@ -357,6 +360,8 @@
     var totRev = sum(allCost, function (s) { return s.qtySold * s.bandPrice; });
     var bandTotal = {
       label: 'Total', skuCount: skus.length, salesValue: totalSales, share: totalSales > 0 ? 1 : 0,
+      slowCount: skus.filter(function (s) { return s.status === 'slow'; }).length,
+      marginExcCount: skus.filter(function (s) { return s.marginException; }).length,
       qtySold: sum(skus, function (s) { return s.qtySold; }),
       margin: totRev > 0 ? sum(allCost, function (s) { return s.qtySold * (s.bandPrice - s.hpp); }) / totRev : null
     };
@@ -388,7 +393,7 @@
       if (seenStore[t.store]) { issue('STORE_DUPLICATE', { sku: '', store: t.store, rowNo: t.rowNo }, 'Baris ' + seenStore[t.store] + ' dan ' + t.rowNo, false); return; }
       seenStore[t.store] = t.rowNo;
       var s = storeEntry(t.store);
-      s.area = t.area; s.tableSales = t.sales;
+      s.area = t.area; s.tableSales = t.sales; s.rowNo = t.rowNo;
     });
     if (hasStoreRows) {
       records.forEach(function (r) {
@@ -411,7 +416,7 @@
       var perM2 = hasArea ? s.sales / s.area : null;
       var below = perM2 !== null && perM2 < rules.spaceTarget;
       return {
-        store: k, area: hasArea ? s.area : null, salesValue: s.sales, salesSource: s.salesSource, perM2: perM2, target: rules.spaceTarget,
+        store: k, rowNo: s.rowNo || '', area: hasArea ? s.area : null, salesValue: s.sales, salesSource: s.salesSource, perM2: perM2, target: rules.spaceTarget,
         below: below,
         gapPerM2: perM2 !== null ? rules.spaceTarget - perM2 : null,
         shortfall: perM2 !== null ? (rules.spaceTarget - perM2) * s.area : null,
@@ -438,6 +443,8 @@
       issues: issues
     };
     result.insights = draftInsights(result);
+    result.opening = draftOpening(result);
+    result.bandNotes = draftBandNotes(result);
     return result;
   }
 
@@ -492,6 +499,46 @@
       out.push('Semua ' + assessed.length + ' toko mencapai target ' + fmtRp(r.spaceTarget) + '/m².');
     } else out.push('Produktivitas space tidak dapat dihitung: luas area toko belum tersedia.');
     return out;
+  }
+
+  /* ---------- Opening summary (Project instruction: 3–5 sentences: number of findings,
+   * value affected, most urgent item) – drafted, the analyst edits ---------- */
+  function draftOpening(res) {
+    var out = [];
+    var slowVal = sum(res.slowMovers, function (s) { return s.stockValueAtPrice; });
+    var shortfall = sum(res.storesBelow, function (s) { return s.shortfall; });
+    var excl = res.totals.rowsExcluded;
+    var findings = res.slowMovers.length + res.marginExceptions.length + res.storesBelow.length;
+    out.push(findings + ' temuan bulan ini: ' + res.slowMovers.length + ' SKU slow mover, ' + res.marginExceptions.length + ' SKU margin negatif yang wajib dilaporkan, dan ' +
+      res.storesBelow.length + ' toko di bawah target produktivitas ruang' + (excl ? '; ' + excl + ' record data dikecualikan karena tidak valid.' : '.'));
+    out.push('Nilai terdampak: sisa stok slow mover ' + fmtRp(slowVal) + ' (harga jual) dan kekurangan penjualan ' + fmtRp(shortfall) + ' di toko yang di bawah target.');
+    // most urgent = largest rupiah exposure
+    var cands = [];
+    if (res.slowMovers.length) { var s0 = res.slowMovers[0]; cands.push({ v: s0.stockValueAtPrice, t: 'slow mover ' + s0.sku + (s0.description || s0.subCategory ? ' ' + (s0.description || s0.subCategory) : '') + ' dengan sisa stok ' + fmtNum(s0.closingStock) + ' pcs senilai ' + fmtRp(s0.stockValueAtPrice) + ' (sell-through ' + fmtPct(s0.sellThrough) + ')' }); }
+    if (res.storesBelow.length) { var w = res.storesBelow[0]; cands.push({ v: w.shortfall, t: 'toko ' + w.store + ' yang kurang ' + fmtRp(w.gapPerM2) + '/m² dari target (kekurangan penjualan ' + fmtRp(w.shortfall) + ')' }); }
+    res.marginExceptions.forEach(function (m) { var loss = m.qtySold * m.bandPrice * Math.abs(m.margin); cands.push({ v: loss, t: 'margin ' + m.sku + ' ' + fmtPct(m.margin) + (m.clearance ? ' (Clearance)' : '') + ' dengan kerugian sekitar ' + fmtRp(loss) }); });
+    cands.sort(function (a, b) { return b.v - a.v; });
+    out.push(cands.length ? 'Paling mendesak: ' + cands[0].t + '.' : 'Tidak ada temuan yang mendesak bulan ini.');
+    return out;
+  }
+
+  /* ---------- Template Ringkasan "Catatan" per price band – drafted, the analyst edits ---------- */
+  function draftBandNotes(res) {
+    var withSales = res.bands.filter(function (b) { return b.salesValue > 0; });
+    var top = withSales.slice().sort(function (a, b) { return b.salesValue - a.salesValue; })[0];
+    var withMargin = withSales.filter(function (b) { return b.margin !== null; });
+    var low = withMargin.length > 1 ? withMargin.slice().sort(function (a, b) { return a.margin - b.margin; })[0] : null;
+    var notes = {};
+    res.bands.forEach(function (b) {
+      var n = [];
+      if (!b.skuCount) n.push('Tidak ada SKU');
+      if (top && b.label === top.label) n.push('Rentang terkuat');
+      if (low && b.label === low.label) n.push('Margin terendah');
+      if (b.slowCount) n.push(b.slowCount + ' slow mover – evaluasi stok');
+      if (b.marginExcCount) n.push(b.marginExcCount + ' SKU margin negatif');
+      notes[b.label] = n.join('; ');
+    });
+    return notes;
   }
 
   /* ---------- Month-on-month comparison ----------
@@ -562,7 +609,7 @@
     autoMap: autoMap, normKey: normKey, parseNum: parseNum, parseBool: parseBool, parseDate: parseDate,
     normalize: normalize, normalizeStores: normalizeStores, priceBand: priceBand, sellThrough: sellThrough, margin: margin,
     moverStatus: moverStatus, isMarginException: isMarginException,
-    run: run, draftInsights: draftInsights, compareMonths: compareMonths, hashRecords: hashRecords,
+    run: run, draftInsights: draftInsights, draftOpening: draftOpening, draftBandNotes: draftBandNotes, compareMonths: compareMonths, hashRecords: hashRecords,
     fmt: { rp: fmtRp, rpShort: fmtRpShort, num: fmtNum, pct: fmtPct }
   };
 })(typeof window !== 'undefined' ? window : this);

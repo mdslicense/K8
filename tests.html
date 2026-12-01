@@ -32,8 +32,8 @@
   function near(name, actual, expected, tol) { log(actual !== null && Math.abs(actual - expected) <= (tol || 1e-9), name, 'got ' + actual + ', expected ' + expected); }
 
   /* BR-1 price band boundaries */
-  [[0, '< Rp150k'], [149999, '< Rp150k'], [150000, 'Rp150k – <250k'], [249999, 'Rp150k – <250k'], [250000, 'Rp250k – <400k'],
-   [399999, 'Rp250k – <400k'], [400000, '≥ Rp400k'], [5000000, '≥ Rp400k']].forEach(function (c) { eq('Band for Rp' + c[0], E.priceBand(c[0], R.bands), c[1]); });
+  [[0, '< Rp150rb'], [149999, '< Rp150rb'], [150000, 'Rp150rb - <250rb'], [249999, 'Rp150rb - <250rb'], [250000, 'Rp250rb - <400rb'],
+   [399999, 'Rp250rb - <400rb'], [400000, '>= Rp400rb'], [5000000, '>= Rp400rb']].forEach(function (c) { eq('Band for Rp' + c[0], E.priceBand(c[0], R.bands), c[1]); });
   eq('Band for missing price', E.priceBand(null, R.bands), null);
 
   /* BR-2 sell-through */
@@ -96,15 +96,15 @@
   eq('Fixture: excluded SKUs absent from every analysis', res.skus.some(function (s) { return s.sku === 'P6' || s.sku === 'P7'; }), false);
   eq('Fixture: total valid sales', res.totals.salesValid, 7349997);
   var b = {}; res.bands.forEach(function (x) { b[x.label] = x; });
-  eq('Band <150k sales', b['< Rp150k'].salesValue, 1500000);
-  eq('Band 150–250k sales (P2 + P5 @249.999)', b['Rp150k – <250k'].salesValue, 3749997);
-  eq('Band 250–400k sales (P4 @250.000)', b['Rp250k – <400k'].salesValue, 500000);
-  eq('Band ≥400k sales (P3 @400.000)', b['≥ Rp400k'].salesValue, 1600000);
+  eq('Band <150k sales', b['< Rp150rb'].salesValue, 1500000);
+  eq('Band 150–250k sales (P2 + P5 @249.999)', b['Rp150rb - <250rb'].salesValue, 3749997);
+  eq('Band 250–400k sales (P4 @250.000)', b['Rp250rb - <400rb'].salesValue, 500000);
+  eq('Band ≥400k sales (P3 @400.000)', b['>= Rp400rb'].salesValue, 1600000);
   near('Band shares sum to 100%', res.bands.reduce(function (s, x) { return s + x.share; }, 0), 1, 1e-12);
-  near('Band <150k share', b['< Rp150k'].share, 1500000 / 7349997);
-  near('Band <150k margin 50%', b['< Rp150k'].margin, 0.5);
-  near('Band 150–250k margin (qty-weighted)', b['Rp150k – <250k'].margin, 1109997 / 3749997);
-  near('Band 250–400k margin −8%', b['Rp250k – <400k'].margin, -0.08);
+  near('Band <150k share', b['< Rp150rb'].share, 1500000 / 7349997);
+  near('Band <150k margin 50%', b['< Rp150rb'].margin, 0.5);
+  near('Band 150–250k margin (qty-weighted)', b['Rp150rb - <250rb'].margin, 1109997 / 3749997);
+  near('Band 250–400k margin −8%', b['Rp250rb - <400rb'].margin, -0.08);
   eq('Slow movers = P1 (15%), P4 (10%)', res.slowMovers.map(function (s) { return s.sku; }).sort().join(','), 'P1,P4');
   near('P1 sell-through across stores 15/100', res.skus.filter(function (s) { return s.sku === 'P1'; })[0].sellThrough, 0.15);
   eq('New, not assessed = P3', res.newSkus.map(function (s) { return s.sku; }).join(','), 'P3');
@@ -177,10 +177,24 @@
   eq('Compare: S1 below 3 of 3 months', s1.monthsBelow, 3);
   eq('Compare: S1 streak 3', s1.streak, 3);
   eq('Compare: S2 below 2 months, streak 1', s2.monthsBelow + '/' + s2.streak, '2/1');
-  var b0 = cmpRes.bands.filter(function (b) { return b.label === '< Rp150k'; })[0];
+  var b0 = cmpRes.bands.filter(function (b) { return b.label === '< Rp150rb'; })[0];
   near('Compare: band share per month', b0.cells[1].share, 0.25);
   near('Compare: share change first → last = 0', b0.shareChange, 0);
   eq('Compare: overview stores below', cmpRes.overview.map(function (o) { return o.storesBelow; }).join(','), '2,1,2');
+
+  /* Template Ringkasan, opening summary, source rows */
+  eq('Master-data band labels', R.bands.map(function (x) { return x.label; }).join(' | '), '< Rp150rb | Rp150rb - <250rb | Rp250rb - <400rb | >= Rp400rb');
+  eq('Slow mover count per band', res.bands.map(function (x) { return x.slowCount; }).join(','), '1,0,1,0');
+  eq('Total slow mover count', res.bandTotal.slowCount, 2);
+  eq('Margin exceptions per band', res.bands.map(function (x) { return x.marginExcCount; }).join(','), '0,1,0,1');
+  eq('Source rows per SKU (P1 in 2 stores)', res.skus.filter(function (s) { return s.sku === 'P1'; })[0].rowNos.length, 2);
+  eq('Opening summary has 3 sentences', res.opening.length, 3);
+  eq('Opening counts findings (2 slow + 2 margin + 1 store)', res.opening[0].indexOf('5 temuan') === 0, true);
+  eq('Opening names value affected', res.opening[1].indexOf('Nilai terdampak') === 0, true);
+  eq('Opening names most urgent item', res.opening[2].indexOf('Paling mendesak') === 0, true);
+  eq('Band note marks strongest band', res.bandNotes['Rp150rb - <250rb'].indexOf('Rentang terkuat') >= 0, true);
+  eq('Band note counts slow movers', res.bandNotes['< Rp150rb'].indexOf('1 slow mover') >= 0, true);
+  eq('Store source row from space sheet', dres.stores.filter(function (s) { return s.store === 'S1'; })[0].rowNo, 2);
 
   /* Rule validation */
   var badRules = JSON.parse(JSON.stringify(R)); badRules.bands[1].min = 160000;

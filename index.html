@@ -199,17 +199,19 @@
 
   /* ----- One-page summary (A4 paper — stays white in dark mode) ----- */
   .paper-wrap { background: var(--surface-3); border-radius: var(--radius); padding: 22px; overflow-x: auto; }
-  .page { background: #fff; width: 210mm; min-height: 297mm; margin: 0 auto; padding: 12mm 12mm 10mm; box-shadow: var(--shadow-lg); color: #111; font-size: 10.5px; border-radius: 4px; }
+  .page { background: #fff; width: 210mm; min-height: 297mm; margin: 0 auto; padding: 10mm 12mm 8mm; box-shadow: var(--shadow-lg); color: #111; font-size: 10px; line-height: 1.4; border-radius: 4px; }
   .page .ph { display: flex; align-items: flex-start; gap: 10px; border-bottom: 3px solid #c0153f; padding-bottom: 6px; margin-bottom: 6px; }
   .page h3 { font-size: 17px; margin: 0; font-weight: 800; color: #111; }
   .page .meta { color: #555; font-size: 10px; margin: 2px 0 6px; }
-  .page h4 { font-size: 11px; margin: 10px 0 4px; color: #c0153f; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid #f0c9d3; padding-bottom: 2px; }
+  .page h4 { font-size: 11px; margin: 8px 0 3px; color: #c0153f; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid #f0c9d3; padding-bottom: 2px; }
   .page .tablewrap { border: none; border-radius: 0; overflow: visible; }
   .page table { font-size: 10px; } .page th, .page td { padding: 3px 5px; border-bottom: 1px solid #e6e6e6; color: #111; }
   .page th { background: #f4f4f6; position: static; color: #333; }
   .page tbody tr:nth-child(even) td { background: #fafafa; }
   .page tr.total td { border-top: 2px solid #111; background: #f4f4f6; }
-  .page ol.ins { margin: 4px 0 0; padding-left: 18px; } .page ol.ins li { margin-bottom: 4px; }
+  .page ol.ins { margin: 3px 0 0; padding-left: 18px; } .page ol.ins li { margin-bottom: 2px; }
+  .page p.opening { margin: 3px 0 0; }
+  .page td.wrap { white-space: normal; min-width: 110px; } .page .note-text { display: inline-block; min-width: 60px; min-height: 1.2em; }
   .page .ins-text { outline: none; border-radius: 3px; padding: 1px 3px; border: 1px dashed transparent; }
   .page .ins-text:hover { border-color: #e0b84a; } .page .ins-text:focus { background: #fff8db; border-color: #e0b84a; }
   .page .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
