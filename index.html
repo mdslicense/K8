@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trading Meeting Pack</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --ink: #1d2433; --muted: #5d6778; --line: #dde1e8;
+    --accent: #b0123a; --accent-ink: #ffffff; --accent-soft: #fbe9ee;
+    --good: #1f7a4d; --good-soft: #e5f4ec; --warn: #9a5b00; --warn-soft: #fdf1dc; --bad: #b42318; --bad-soft: #fde8e6;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+  header.app { background: var(--ink); color: #fff; padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
+  header.app h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  header.app .sub { color: #b9c0cc; font-size: 12px; }
+  header.app .right { margin-left: auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header.app label { color: #c9cfd9; font-size: 12px; }
+  header.app input { background: #2c3547; border: 1px solid #44506a; color: #fff; border-radius: 6px; padding: 5px 8px; width: 160px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #2c3547; color: #fff; }
+  main { max-width: 1280px; margin: 0 auto; padding: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 10px; font-size: 15px; }
+  .step { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; align-items: center; justify-content: center; font-size: 12px; margin-right: 6px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 180px; }
+  .field label { font-size: 12px; color: var(--muted); }
+  select, input[type=text], input[type=number], input[type=date] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: #fff; color: var(--ink); }
+  button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
+  button:hover { border-color: #b8bfcc; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .drop { border: 2px dashed #c3c9d4; border-radius: var(--radius); padding: 22px; text-align: center; background: #fafbfc; cursor: pointer; }
+  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .mapgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px 16px; }
+  .mapgrid .m { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: center; }
+  .mapgrid .m span.req::after { content: " *"; color: var(--accent); }
+  .msg { padding: 8px 12px; border-radius: 6px; margin: 8px 0; font-size: 13px; }
+  .msg.err { background: var(--bad-soft); color: var(--bad); }
+  .msg.warn { background: var(--warn-soft); color: var(--warn); }
+  .msg.ok { background: var(--good-soft); color: var(--good); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+  .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; color: var(--muted); }
+  .tabs button.active { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+  .tabs .count { font-size: 11px; background: var(--bg); border-radius: 999px; padding: 1px 6px; margin-left: 4px; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; white-space: nowrap; }
+  th { background: #f0f2f5; font-weight: 600; font-size: 12px; position: sticky; top: 0; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: var(--accent-soft); }
+  tr.total td { font-weight: 700; border-top: 2px solid var(--ink); }
+  .pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); } .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.good { background: var(--good-soft); color: var(--good); } .pill.grey { background: #eef0f3; color: var(--muted); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .kpi { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+  .kpi .v { font-size: 20px; font-weight: 700; } .kpi .l { font-size: 12px; color: var(--muted); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .hidden { display: none !important; }
+
+  /* ----- One-page summary (A4) ----- */
+  .page { background: #fff; width: 210mm; min-height: 297mm; margin: 0 auto; padding: 12mm 12mm 10mm; box-shadow: 0 1px 6px rgba(0,0,0,.12); color: #111; font-size: 10.5px; }
+  .page h3 { font-size: 16px; margin: 0; }
+  .page .meta { color: #555; font-size: 10px; margin: 2px 0 8px; }
+  .page h4 { font-size: 11.5px; margin: 10px 0 4px; color: var(--accent); text-transform: uppercase; letter-spacing: .03em; border-bottom: 1px solid #e3c5ce; padding-bottom: 2px; }
+  .page table { font-size: 10px; } .page th, .page td { padding: 3px 5px; } .page th { background: #f3f3f3; position: static; }
+  .page ol.ins { margin: 4px 0 0; padding-left: 18px; } .page ol.ins li { margin-bottom: 4px; }
+  .page .ins-text { outline: none; border-radius: 3px; padding: 1px 2px; }
+  .page .ins-text:hover, .page .ins-text:focus { background: #fff8db; }
+  .page .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .page .foot { margin-top: 10px; font-size: 8.5px; color: #666; border-top: 1px solid #ddd; padding-top: 4px; }
+  .page .more { font-size: 9.5px; color: #666; margin-top: 2px; }
+  .hide-cost .cost { display: none !important; }
+
+  /* ----- Month comparison ----- */
+  .trend-h { font-size: 17px; margin: 4px 0 2px; }
+  .trend-sub { font-size: 13px; margin: 18px 0 6px; color: var(--accent); text-transform: uppercase; letter-spacing: .03em; }
+  ul.notes { margin: 4px 0; padding-left: 20px; } ul.notes li { margin-bottom: 4px; }
+  td .sub { font-size: 11px; color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
+  .legend i, i.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .chartwrap { position: relative; margin-bottom: 10px; }
+  .chartwrap rect.seg:hover { opacity: .85; }
+  .tip { position: absolute; pointer-events: none; background: var(--ink); color: #fff; font-size: 12px; padding: 4px 8px; border-radius: 4px; white-space: nowrap; z-index: 2; }
+
+  @media print {
+    @page { size: A4; margin: 0; }
+    body { background: #fff; }
+    header.app, .noprint, .tabs, .toolbar, .card:not(.print-card) { display: none !important; }
+    main { padding: 0; max-width: none; }
+    .print-card { border: none; padding: 0; margin: 0; }
+    .tab-panel:not(#tab-summary) { display: none !important; }
+    .page { box-shadow: none; margin: 0; width: auto; min-height: 0; }
+    .page .ins-text { background: none !important; }
+  }
+  @media (max-width: 860px) { .page { width: 100%; padding: 16px; } .page .cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="app">
+  <div>
+    <h1>Trading Meeting Pack · Ladies Fashion</h1>
+    <div class="sub">SOP K08 (Trading) · monthly one-page summary</div>
+  </div>
+  <div class="right">
+    <label>User <input id="userName" type="text" placeholder="Your name"></label>
+    <span class="badge" id="ruleBadge">Rules v1</span>
+  </div>
+</header>
+
+<main>
+  <section class="card noprint" id="card-load">
+    <h2><span class="step">1</span>Load month data</h2>
+    <div id="drop" class="drop">
+      <strong>Drop one month's file for the meeting pack, or several months to compare them</strong><br>
+      <span class="muted small">CSV or Excel (e.g. the K08 monthly workbooks). Select several files at once with Ctrl or Shift for a month-on-month comparison.</span>
+      <input id="file" type="file" multiple accept=".csv,.txt,.xlsx,.xls,.xlsm" class="hidden">
+    </div>
+    <div id="loadInfo"></div>
+    <div class="row" id="sheetRow" style="margin-top:10px"></div>
+  </section>
+
+  <section class="card noprint hidden" id="card-map">
+    <h2><span class="step">2</span>Check column mapping</h2>
+    <p class="muted small" style="margin-top:0">Columns were matched automatically; fix any that are wrong. Fields marked * are required. The system price label is shown for reference only – bands are always set from the selling price (BR-1).</p>
+    <div class="mapgrid" id="mapGrid"></div>
+    <div class="row" style="margin-top:14px">
+      <div class="field"><label>Period</label><select id="periodSel"></select></div>
+      <div class="field"><label>Category filter</label><select id="catSel"></select></div>
+      <div class="field"><label>Age as of (for first-receipt date)</label><input id="asOf" type="date"></div>
+      <div class="field"><label>Period label on the pack</label><input id="periodLabel" type="text" placeholder="e.g. November 2026"></div>
+      <button class="primary" id="runBtn">Run analysis</button>
+    </div>
+    <div id="mapMsg"></div>
+  </section>
+
+  <section class="card print-card hidden" id="card-trend">
+    <div id="trendBody"></div>
+  </section>
+
+  <section class="card print-card hidden" id="card-results">
+    <div class="tabs noprint" id="tabs"></div>
+    <div id="panels"></div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

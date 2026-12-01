@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engine Tests</title>
+<style>
+  :root { --bg: #f5f6f8; --ink: #1d2433; --pass: #1f7a4d; --fail: #b42318; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  h1 { font-size: 18px; } .sum { font-size: 16px; font-weight: 700; margin: 8px 0 16px; }
+  .ok { color: var(--pass); } .bad { color: var(--fail); }
+  li { margin: 2px 0; } code { background: #fff; padding: 0 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>Trading engine tests (SOP K08 rules)</h1>
+<div class="sum" id="sum"></div>
+<ul id="out"></ul>
+<script src="js/rules.js"></script>
+<script src="js/engine.js"></script>
+<script>
+(function () {
+  var E = TradingEngine, R = JSON.parse(JSON.stringify(RuleStore.DEFAULT_RULES));
+  var pass = 0, fail = 0, out = document.getElementById('out');
+  function log(ok, name, detail) {
+    var li = document.createElement('li');
+    li.className = ok ? 'ok' : 'bad';
+    li.textContent = (ok ? 'PASS  ' : 'FAIL  ') + name + (ok ? '' : '  → ' + detail);
+    out.appendChild(li); ok ? pass++ : fail++;
+  }
+  function eq(name, actual, expected) { log(actual === expected, name, 'got ' + JSON.stringify(actual) + ', expected ' + JSON.stringify(expected)); }
+  function near(name, actual, expected, tol) { log(actual !== null && Math.abs(actual - expected) <= (tol || 1e-9), name, 'got ' + actual + ', expected ' + expected); }
+
+  /* BR-1 price band boundaries */
+  [[0, '< Rp150k'], [149999, '< Rp150k'], [150000, 'Rp150k – <250k'], [249999, 'Rp150k – <250k'], [250000, 'Rp250k – <400k'],
+   [399999, 'Rp250k – <400k'], [400000, '≥ Rp400k'], [5000000, '≥ Rp400k']].forEach(function (c) { eq('Band for Rp' + c[0], E.priceBand(c[0], R.bands), c[1]); });
+  eq('Band for missing price', E.priceBand(null, R.bands), null);
+
+  /* BR-2 sell-through */
+  near('Sell-through 10 / (30+20)', E.sellThrough(10, 30, 20), 0.2);
+  eq('Sell-through with zero stock', E.sellThrough(0, 0, 0), null);
+
+  /* BR-3 slow mover */
+  eq('ST 19.99%, age 9 → slow', E.moverStatus(0.1999, 9, R), 'slow');
+  eq('ST exactly 20%, age 9 → not slow', E.moverStatus(0.2, 9, R), 'ok');
+  eq('ST 5%, age exactly 8 → new', E.moverStatus(0.05, 8, R), 'new');
+  eq('Age unknown → not assessed', E.moverStatus(0.05, null, R), 'unknownAge');
+
+  /* BR-5 / BR-6 margin */
+  near('Margin (100k − 50k) / 100k', E.margin(100000, 50000), 0.5);
+  eq('Non-Clearance 0% → not reported', E.isMarginException(0, false, R), false);
+  eq('Non-Clearance −0.01% → reported', E.isMarginException(-0.0001, false, R), true);
+  eq('Clearance exactly −10% → not reported', E.isMarginException(-0.10, true, R), false);
+  eq('Clearance −10.1% → reported', E.isMarginException(-0.101, true, R), true);
+  eq('Clearance −5% → not reported', E.isMarginException(-0.05, true, R), false);
+
+  /* Parsing */
+  eq('parseNum "Rp 150.000"', E.parseNum('Rp 150.000'), 150000);
+  eq('parseNum "1.234.567,5"', E.parseNum('1.234.567,5'), 1234567.5);
+  eq('parseNum "1,234,567.5"', E.parseNum('1,234,567.5'), 1234567.5);
+  eq('parseNum "12,5"', E.parseNum('12,5'), 12.5);
+  eq('parseNum "(5.000)"', E.parseNum('(5.000)'), -5000);
+  eq('parseBool "Ya"', E.parseBool('Ya'), true);
+  eq('parseBool "N"', E.parseBool('N'), false);
+  eq('Rupiah format', E.fmt.rp(2600000), 'Rp2.600.000');
+  eq('Percent format', E.fmt.pct(0.2959), '29,6%');
+
+  /* Column auto-mapping (Indonesian headers) */
+  var m = E.autoMap(['Periode', 'Toko', 'SKU', 'Deskripsi', 'Kategori', 'Label Harga', 'Harga Jual', 'HPP', 'Qty Terjual', 'Penjualan', 'Stok Awal', 'Penerimaan', 'Umur Minggu', 'Clearance', 'Luas m2']);
+  eq('Map Harga Jual → sellingPrice', m.sellingPrice, 'Harga Jual');
+  eq('Map Label Harga → systemLabel', m.systemLabel, 'Label Harga');
+  eq('Map Penjualan → salesValue', m.salesValue, 'Penjualan');
+  eq('Map Qty Terjual → qtySold', m.qtySold, 'Qty Terjual');
+  eq('Map Luas m2 → floorArea', m.floorArea, 'Luas m2');
+
+  /* Reference month: hand-calculated fixture */
+  function rec(sku, store, price, hpp, qty, open, rec_, age, clr, area) {
+    return { rowNo: 0, sku: sku, description: '', store: store, period: '2026-11', category: 'Ladies Fashion', qtySold: qty, salesValue: qty * price,
+      sellingPrice: price, hpp: hpp, openingStock: open, receipts: rec_, ageWeeks: age, clearance: clr, floorArea: area, systemLabel: 'WRONG' };
+  }
+  var F = [
+    rec('P1', 'A', 100000, 50000, 10, 30, 20, 12, false, 10),
+    rec('P1', 'B', 100000, 50000, 5, 50, 0, 12, false, 1),
+    rec('P2', 'A', 150000, 90000, 20, 40, 0, 9, false, 10),
+    rec('P3', 'B', 400000, 420000, 4, 10, 0, 5, false, 1),
+    rec('P4', 'A', 250000, 270000, 2, 20, 0, 20, true, 10),
+    rec('P5', 'B', 249999, 280000, 3, 3, 0, 30, true, 1),     // ST exactly 100% → valid
+    rec('P6', 'A', 120000, 60000, 12, 5, 5, 15, false, 10),   // ST 120% → excluded
+    rec('P7', 'B', 399999, 200000, 0, 0, 0, 15, false, 1)     // no stock → excluded
+  ];
+  var res = E.run(F, R);
+  eq('Fixture: valid rows', res.totals.rowsValid, 6);
+  eq('Fixture: excluded rows', res.totals.rowsExcluded, 2);
+  eq('Fixture: P6 excluded as ST_GT_100', res.excludedRows.filter(function (x) { return x.sku === 'P6'; })[0].excludedCode, 'ST_GT_100');
+  eq('Fixture: P7 excluded as NO_STOCK', res.excludedRows.filter(function (x) { return x.sku === 'P7'; })[0].excludedCode, 'NO_STOCK');
+  eq('Fixture: excluded SKUs absent from every analysis', res.skus.some(function (s) { return s.sku === 'P6' || s.sku === 'P7'; }), false);
+  eq('Fixture: total valid sales', res.totals.salesValid, 7349997);
+  var b = {}; res.bands.forEach(function (x) { b[x.label] = x; });
+  eq('Band <150k sales', b['< Rp150k'].salesValue, 1500000);
+  eq('Band 150–250k sales (P2 + P5 @249.999)', b['Rp150k – <250k'].salesValue, 3749997);
+  eq('Band 250–400k sales (P4 @250.000)', b['Rp250k – <400k'].salesValue, 500000);
+  eq('Band ≥400k sales (P3 @400.000)', b['≥ Rp400k'].salesValue, 1600000);
+  near('Band shares sum to 100%', res.bands.reduce(function (s, x) { return s + x.share; }, 0), 1, 1e-12);
+  near('Band <150k share', b['< Rp150k'].share, 1500000 / 7349997);
+  near('Band <150k margin 50%', b['< Rp150k'].margin, 0.5);
+  near('Band 150–250k margin (qty-weighted)', b['Rp150k – <250k'].margin, 1109997 / 3749997);
+  near('Band 250–400k margin −8%', b['Rp250k – <400k'].margin, -0.08);
+  eq('Slow movers = P1 (15%), P4 (10%)', res.slowMovers.map(function (s) { return s.sku; }).sort().join(','), 'P1,P4');
+  near('P1 sell-through across stores 15/100', res.skus.filter(function (s) { return s.sku === 'P1'; })[0].sellThrough, 0.15);
+  eq('New, not assessed = P3', res.newSkus.map(function (s) { return s.sku; }).join(','), 'P3');
+  eq('Margin exceptions = P5 (Clearance −12%), P3 (−5%)', res.marginExceptions.map(function (s) { return s.sku; }).join(','), 'P5,P3');
+  eq('P4 Clearance −8% not reported', res.skus.filter(function (s) { return s.sku === 'P4'; })[0].marginException, false);
+  var st = {}; res.stores.forEach(function (s) { st[s.store] = s; });
+  eq('Store A sales (excl. invalid P6)', st.A.salesValue, 4500000);
+  near('Store A sales per m²', st.A.perM2, 450000);
+  eq('Store A below target', st.A.below, true);
+  near('Store A gap per m²', st.A.gapPerM2, 2150000);
+  near('Store A sales shortfall', st.A.shortfall, 21500000);
+  eq('Store B (2.849.997/m²) on target', st.B.below, false);
+  eq('Stores for space evaluation = A', res.storesBelow.map(function (s) { return s.store; }).join(','), 'A');
+  eq('System price label ignored', res.skus.every(function (s) { return s.band !== 'WRONG'; }), true);
+  eq('Three insights drafted', res.insights.length, 3);
+
+  /* Space target boundary */
+  var exact = E.run([rec('X', 'C', 100000, 50000, 26, 100, 0, 10, false, 1)], R);
+  eq('Store exactly at Rp2.600.000/m² not below target', exact.stores[0].below, false);
+
+  /* Reproducibility */
+  eq('Re-run gives identical result', JSON.stringify(E.run(F, R)), JSON.stringify(res));
+  eq('Input hash stable', E.hashRecords(F), E.hashRecords(JSON.parse(JSON.stringify(F))));
+
+  /* Real-file header layout (K08 training workbooks) */
+  var mk = E.autoMap(['SKU', 'Sub-kategori', 'Label Rentang Harga', 'Harga Jual', 'HPP', 'Stok Awal', 'Penerimaan', 'Sold Qty', 'Penjualan (Rp)', 'Umur (minggu)', 'Status']);
+  eq('K08: Sold Qty → qtySold', mk.qtySold, 'Sold Qty');
+  eq('K08: Penjualan (Rp) → salesValue', mk.salesValue, 'Penjualan (Rp)');
+  eq('K08: Status → clearance', mk.clearance, 'Status');
+  eq('K08: Label Rentang Harga → systemLabel', mk.systemLabel, 'Label Rentang Harga');
+  eq('K08: Umur (minggu) → ageWeeks', mk.ageWeeks, 'Umur (minggu)');
+  eq('K08: Sub-kategori → subCategory', mk.subCategory, 'Sub-kategori');
+  eq('K08: no store column', mk.store, undefined);
+  var mr = E.autoMap(['Kode Toko', 'Kategori', 'Luas Area (m2)', 'Penjualan Bulan Ini']);
+  eq('Ruang: Kode Toko → store', mr.store, 'Kode Toko');
+  eq('Ruang: Luas Area (m2) → floorArea', mr.floorArea, 'Luas Area (m2)');
+  eq('Ruang: Penjualan Bulan Ini → salesValue', mr.salesValue, 'Penjualan Bulan Ini');
+  eq('parseBool "Clearance"', E.parseBool('Clearance'), true);
+  eq('parseBool "Reguler"', E.parseBool('Reguler'), false);
+
+  /* Duplicates, total rows, store table */
+  function sk(sku, price, hpp, qty, open, rec_, age, clr) { var r = rec(sku, '', price, hpp, qty, open, rec_, age, clr, null); r.period = ''; return r; }
+  var D = [
+    sk('Q1', 216000, 127300, 88, 126, 0, 16, false),
+    sk('Q1', 216000, 127300, 88, 126, 0, 16, false),               // exact duplicate (text price normalised to same number)
+    sk('Q2', 100000, 50000, 10, 100, 0, 12, false),
+    sk('Q2', 100000, 50000, 12, 100, 0, 12, false),                // same SKU, different qty → conflict
+    sk('Q3', 150000, 90000, 30, 100, 0, 20, false),
+    { rowNo: 9, sku: 'TOTAL', isTotalRow: true, salesValue: 99999, qtySold: null }
+  ];
+  D.forEach(function (r, i) { if (!r.rowNo) r.rowNo = i + 2; });
+  var dres = E.run(D, R, { storeTable: [{ store: 'S1', area: 300, sales: 562500000, rowNo: 2 }, { store: 'S2', area: 300, sales: 1052300000, rowNo: 3 }] });
+  eq('Duplicate kept once', dres.skus.filter(function (s) { return s.sku === 'Q1'; }).length, 1);
+  eq('Duplicate counted once in sales', dres.skus.filter(function (s) { return s.sku === 'Q1'; })[0].salesValue, 88 * 216000);
+  eq('Conflicting duplicates excluded', dres.skus.some(function (s) { return s.sku === 'Q2'; }), false);
+  eq('Excluded = 1 duplicate + 2 conflicts', dres.totals.rowsExcluded, 3);
+  eq('TOTAL row ignored, not a SKU', dres.skus.some(function (s) { return s.sku === 'TOTAL'; }), false);
+  eq('TOTAL row reported', dres.issues.filter(function (i) { return i.code === 'TOTAL_ROW'; }).length, 1);
+  eq('Space uses store-table sales', dres.stores.filter(function (s) { return s.store === 'S1'; })[0].perM2, 1875000);
+  eq('Store S1 below, S2 above target', dres.storesBelow.map(function (s) { return s.store; }).join(','), 'S1');
+
+  /* Month-on-month comparison */
+  function storeMonth(belowS1, belowS2) {
+    return E.run([sk('Z1', 100000, 50000, 10, 100, 0, 12, false), sk('Z2', 300000, 150000, 10, 100, 0, 12, false)], R,
+      { storeTable: [{ store: 'S1', area: 100, sales: belowS1 ? 100000000 : 300000000, rowNo: 2 }, { store: 'S2', area: 100, sales: belowS2 ? 100000000 : 300000000, rowNo: 3 }] });
+  }
+  var cmpRes = E.compareMonths([{ label: 'Agu 2026', result: storeMonth(true, true) }, { label: 'Sep 2026', result: storeMonth(true, false) }, { label: 'Okt 2026', result: storeMonth(true, true) }]);
+  eq('Compare: 3 month columns', cmpRes.labels.join(','), 'Agu 2026,Sep 2026,Okt 2026');
+  var s1 = cmpRes.stores.filter(function (s) { return s.store === 'S1'; })[0], s2 = cmpRes.stores.filter(function (s) { return s.store === 'S2'; })[0];
+  eq('Compare: S1 below 3 of 3 months', s1.monthsBelow, 3);
+  eq('Compare: S1 streak 3', s1.streak, 3);
+  eq('Compare: S2 below 2 months, streak 1', s2.monthsBelow + '/' + s2.streak, '2/1');
+  var b0 = cmpRes.bands.filter(function (b) { return b.label === '< Rp150k'; })[0];
+  near('Compare: band share per month', b0.cells[1].share, 0.25);
+  near('Compare: share change first → last = 0', b0.shareChange, 0);
+  eq('Compare: overview stores below', cmpRes.overview.map(function (o) { return o.storesBelow; }).join(','), '2,1,2');
+
+  /* Rule validation */
+  var badRules = JSON.parse(JSON.stringify(R)); badRules.bands[1].min = 160000;
+  eq('Rule validation rejects band gap', RuleStore.validate(badRules).length > 0, true);
+  eq('Default rules valid', RuleStore.validate(R).length, 0);
+
+  var s = document.getElementById('sum');
+  s.textContent = pass + ' passed, ' + fail + ' failed';
+  s.className = 'sum ' + (fail ? 'bad' : 'ok');
+  window.TEST_RESULT = { pass: pass, fail: fail };
+})();
+</script>
+</body>
+</html>
